@@ -13,6 +13,8 @@ export interface MediaItem {
   url: string;
   alt: string;
   type: "image" | "video";
+  width?: number | null;
+  height?: number | null;
 }
 
 export interface MusicTrack {

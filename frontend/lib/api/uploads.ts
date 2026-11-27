@@ -8,6 +8,8 @@ export interface Upload {
   filename: string | null;
   content_type: string | null;
   size_bytes: number | null;
+  width: number | null;
+  height: number | null;
   workspace_id: string;
   created_at: string;
 }

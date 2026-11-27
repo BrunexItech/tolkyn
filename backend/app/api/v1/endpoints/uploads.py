@@ -1,5 +1,10 @@
+import asyncio
+import io
+import shutil
+import subprocess
 import uuid
 from pathlib import Path
+from typing import Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
@@ -40,6 +45,46 @@ def _kind_for(content_type: str, filename: str = "") -> str:
     return "file"
 
 
+def _image_dimensions(data: bytes) -> Optional[Tuple[int, int]]:
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as img:
+            return img.size  # (width, height)
+    except Exception:
+        return None
+
+
+def _video_dimensions(path: Path) -> Optional[Tuple[int, int]]:
+    """Best-effort via ffprobe -- never raises, just returns None when the
+    binary is missing or the file can't be probed (same resilience pattern
+    as video_ffmpeg._ffmpeg())."""
+    if not shutil.which("ffprobe"):
+        return None
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, timeout=15,
+        )
+        if out.returncode != 0:
+            return None
+        w, h = out.stdout.strip().split(",")[:2]
+        return int(w), int(h)
+    except Exception:
+        return None
+
+
+async def _detect_dimensions(kind: str, data: bytes, path: Path) -> Tuple[Optional[int], Optional[int]]:
+    if kind == "image":
+        dims = await asyncio.to_thread(_image_dimensions, data)
+    elif kind == "video":
+        dims = await asyncio.to_thread(_video_dimensions, path)
+    else:
+        dims = None
+    return dims if dims else (None, None)
+
+
 @router.post("", response_model=UploadResponse, status_code=status.HTTP_201_CREATED)
 async def upload_file(
     file: UploadFile = File(...),
@@ -54,14 +99,20 @@ async def upload_file(
 
     ext = Path(file.filename or "").suffix.lower()[:8] or ""
     fid = uuid.uuid4().hex
-    (_DIR / f"{fid}{ext}").write_bytes(data)
+    dest = _DIR / f"{fid}{ext}"
+    dest.write_bytes(data)
+
+    kind = _kind_for(file.content_type or "", file.filename or "")
+    width, height = await _detect_dimensions(kind, data, dest)
 
     row = Upload(
-        kind=_kind_for(file.content_type or "", file.filename or ""),
+        kind=kind,
         url=f"/media/uploads/{fid}{ext}",
         filename=file.filename,
         content_type=file.content_type,
         size_bytes=len(data),
+        width=width,
+        height=height,
         owner_id=user_id,
         workspace_id=user_id,
     )

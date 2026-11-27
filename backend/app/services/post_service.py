@@ -97,7 +97,7 @@ class PostService:
             owner_id=self.user_id,
             workspace_id=self.workspace_id,
         )
-        post.checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title)
+        post.checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title, is_story=post.is_story)
         self.db.add(post)
         await self.db.commit()
         await self.db.refresh(post)
@@ -114,7 +114,7 @@ class PostService:
         for k in ("title", "body", "platforms", "media", "music", "link", "hashtags", "is_story", "scheduled_at", "campaign_id"):
             if k in patch:
                 setattr(post, k, patch[k])
-        post.checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title)
+        post.checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title, is_story=post.is_story)
         post.updated_at = datetime.now(timezone.utc)
         await self.db.commit()
         await self.db.refresh(post)
@@ -127,7 +127,7 @@ class PostService:
 
     async def check(self, post_id: str) -> Dict[str, Any]:
         post = await self.get(post_id)
-        post.checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title)
+        post.checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title, is_story=post.is_story)
         await self.db.commit()
         return post.checks
 
@@ -144,7 +144,7 @@ class PostService:
     async def _do_schedule(self, post: Post, when: datetime, tz: Optional[str] = None) -> Post:
         if when <= datetime.now(timezone.utc):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Pick a time in the future")
-        checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title)
+        checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title, is_story=post.is_story)
         post.checks = checks
         if not checks["ok"]:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Fix the errors before scheduling")
@@ -192,7 +192,7 @@ class PostService:
     async def _defer_for_approval(
         self, post: Post, when: Optional[datetime], tz: Optional[str]
     ) -> Post:
-        checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title)
+        checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title, is_story=post.is_story)
         post.checks = checks
         if not checks["ok"]:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Fix the errors before submitting for approval")
@@ -297,7 +297,7 @@ class PostService:
 
     async def _publish(self, post: Post, platforms: Optional[List[str]] = None) -> Post:
         wanted = list(platforms) if platforms is not None else list(post.platforms)
-        checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title)
+        checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title, is_story=post.is_story)
         post.checks = checks
         if not checks["ok"]:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Fix the errors before publishing")
@@ -337,8 +337,13 @@ class PostService:
             return PostStatus.PUBLISHING
         if all(s == "scheduled" for s in states):
             return PostStatus.SCHEDULED
-        ok = sum(1 for s in states if s in ("published", "scheduled"))
-        fail = sum(1 for s in states if s == "failed")
+        # "partial" only ever comes from a Story sequence where some frames
+        # published and others didn't (see social_publish._publish_story_sequence)
+        # -- it must count toward BOTH so a single such platform correctly
+        # aggregates to PostStatus.PARTIAL rather than being misread as a
+        # clean PUBLISHED (counted as ok only) or FAILED (counted as fail only).
+        ok = sum(1 for s in states if s in ("published", "scheduled", "partial"))
+        fail = sum(1 for s in states if s in ("failed", "partial"))
         if fail == 0:
             return PostStatus.PUBLISHED
         if ok:

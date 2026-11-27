@@ -6,6 +6,7 @@ map compatible with the rest of the app.
 """
 from __future__ import annotations
 
+import asyncio
 import mimetypes
 import os
 from datetime import datetime, timezone
@@ -111,6 +112,22 @@ async def publish_post(
     if not platforms:
         return {"per_platform": {}, "provider": {}, "unsupported": []}
 
+    # Instagram Story SEQUENCE: several media items, each its own frame --
+    # like selecting multiple photos in the Instagram app and sharing them
+    # as one story-after-story run. Upload-Post has no documented "N frames,
+    # one call" endpoint, so each frame is its own upload_photos/upload_video
+    # call, dispatched and fully resolved in order (never concurrently --
+    # order is the whole point). Immediate-publish only: scheduling a
+    # multi-frame sequence isn't something Instagram's own tools support
+    # either (see conversation), so it isn't attempted here.
+    if (
+        not scheduled_date
+        and getattr(post, "is_story", False)
+        and list(platforms) == ["instagram"]
+        and len(post.media or []) > 1
+    ):
+        return await _publish_story_sequence(username, post)
+
     kind = _classify(post.media or [])
     allowed = {"text": TEXT_PLATFORMS, "photos": PHOTO_PLATFORMS, "video": VIDEO_PLATFORMS}[kind]
     targets = [p for p in platforms if p in allowed]
@@ -198,6 +215,110 @@ async def publish_post(
         provider = {"mode": "unknown", "raw": resp}
 
     return {"per_platform": per_platform, "provider": provider, "unsupported": unsupported}
+
+
+_DONE_STATUSES = {"success", "completed", "published", "ok", "done"}
+_FAILED_STATUSES = {"failed", "error"}
+
+
+async def _wait_for_single_result(
+    resp: Dict[str, Any], *, timeout_s: float = 90.0, interval_s: float = 2.0
+) -> Tuple[bool, Optional[str]]:
+    """Resolve ONE upload_photos/upload_video response to a definite
+    ok/error for Instagram, polling if Upload-Post queued it async --
+    _publish_story_sequence needs each frame fully settled before the next
+    one fires, so nothing here is left "publishing" the way a normal
+    (single-call, possibly-async) post is allowed to be."""
+    if resp.get("results"):
+        row = _parse_sync(resp["results"]).get("instagram")
+        if row:
+            return row["status"] == "published", row.get("error")
+        return False, "Upload-Post returned no result for instagram"
+
+    job_id = resp.get("job_id")
+    request_id = resp.get("request_id")
+    if not job_id and not request_id:
+        return False, "Upload-Post returned no job id"
+
+    elapsed = 0.0
+    while elapsed < timeout_s:
+        try:
+            st = await upload_post.status(job_id=job_id) if job_id else await upload_post.status(request_id=request_id)
+        except UploadPostError as exc:
+            return False, exc.message
+        rows = st.get("results") or []
+        row = next((r for r in rows if r.get("platform") == "instagram"), None)
+        if row:
+            rs = (row.get("status") or "").lower()
+            if rs in _DONE_STATUSES or row.get("success") is True:
+                return True, None
+            if rs in _FAILED_STATUSES:
+                return False, row.get("error") or "Instagram rejected this frame"
+        else:
+            agg = (st.get("status") or "").lower()
+            if agg in _DONE_STATUSES:
+                return True, None
+            if agg in _FAILED_STATUSES:
+                return False, st.get("error") or "Instagram rejected this frame"
+        await asyncio.sleep(interval_s)
+        elapsed += interval_s
+    return False, "Timed out waiting for this frame to finish publishing"
+
+
+async def _publish_story_sequence(username: str, post: Post) -> Dict[str, Any]:
+    caption = _caption(post)
+    frames: List[Dict[str, Any]] = []
+
+    for i, item in enumerate(post.media or []):
+        t = (item.get("type") or "").lower()
+        is_video = t.startswith("video") or _ext(item.get("url", "")) in _VIDEO_EXT
+        try:
+            if is_video:
+                url = item.get("url", "")
+                parsed = urlparse(url)
+                if parsed.scheme in ("http", "https") and "/media/" not in url:
+                    resp = await upload_post.upload_video(
+                        username, ["instagram"], video_url=url, caption=caption, media_type="STORIES",
+                    )
+                else:
+                    vf = await _resolve_media(item)
+                    resp = await upload_post.upload_video(
+                        username, ["instagram"], video_file=vf, caption=caption, media_type="STORIES",
+                    )
+            else:
+                vf = await _resolve_media(item)
+                resp = await upload_post.upload_photos(
+                    username, ["instagram"], [vf], caption=caption, media_type="STORIES",
+                )
+        except UploadPostError as exc:
+            frames.append({"index": i, "ok": False, "error": exc.message})
+            continue
+
+        ok, err = await _wait_for_single_result(resp)
+        frames.append({"index": i, "ok": ok, "error": err})
+
+    failed = [f for f in frames if not f["ok"]]
+    if not frames or len(failed) == len(frames):
+        agg_status = "failed"
+    elif failed:
+        agg_status = "partial"
+    else:
+        agg_status = "published"
+
+    error_summary = "; ".join(f"frame {f['index'] + 1}: {f['error']}" for f in failed if f.get("error")) or None
+
+    return {
+        "per_platform": {
+            "instagram": {
+                "status": agg_status,
+                "error": error_summary,
+                "published_at": _now_iso() if agg_status in ("published", "partial") else None,
+                "simulated": False,
+            }
+        },
+        "provider": {"mode": "story_sequence", "frames": frames},
+        "unsupported": [],
+    }
 
 
 async def poll_status(provider_jobs: Dict[str, Any]) -> Optional[Dict[str, Any]]:

@@ -149,7 +149,13 @@ export function ComposerEditor({
                 patch({
                   media: [
                     ...form.media,
-                    { url: mediaUrl(u.url), alt: "", type: u.kind === "video" ? "video" : "image" },
+                    {
+                      url: mediaUrl(u.url),
+                      alt: "",
+                      type: u.kind === "video" ? "video" : "image",
+                      width: u.width,
+                      height: u.height,
+                    },
                   ],
                 })
               }

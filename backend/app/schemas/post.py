@@ -19,6 +19,8 @@ class MediaItem(BaseModel):
     url: str
     alt: str = ""
     type: str = "image"  # image | video
+    width: Optional[int] = None
+    height: Optional[int] = None
 
 
 class MusicTrack(BaseModel):
