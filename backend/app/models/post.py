@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, Enum, ForeignKey, JSON, String, Text
+from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, JSON, String, Text
 from sqlalchemy.orm import relationship
 import enum
 
@@ -27,6 +27,13 @@ class Post(BaseModel):
     link = Column(String(600), nullable=True)
     hashtags = Column(JSON, default=list, nullable=False)
     music = Column(JSON, nullable=True)  # {"url","title"}
+    # Instagram Story instead of feed/Reel. Only ever true when `platforms`
+    # is exactly ["instagram"] (enforced in PostService) -- Upload-Post's
+    # media_type=STORIES flag is documented for Instagram only, and a post
+    # call covers every selected platform in one request, so mixing it with
+    # another platform would apply an undocumented, unverified flag to that
+    # platform's post too. See social_publish.publish_post.
+    is_story = Column(Boolean, nullable=False, default=False)
 
     status = Column(Enum(PostStatus), nullable=False, default=PostStatus.DRAFT)
     scheduled_at = Column(DateTime(timezone=True), nullable=True)

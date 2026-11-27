@@ -46,6 +46,8 @@ export interface Post {
   music: MusicTrack | null;
   link: string | null;
   hashtags: string[];
+  /** Instagram Story instead of feed/Reel -- only ever true when platforms === ["instagram"] */
+  is_story: boolean;
   status: PostStatus;
   scheduled_at: string | null;
   published_at: string | null;
@@ -72,6 +74,7 @@ export interface PostInput {
   music?: MusicTrack | null;
   link?: string | null;
   hashtags?: string[];
+  is_story?: boolean;
   scheduled_at?: string | null;
   campaign_id?: string | null;
 }

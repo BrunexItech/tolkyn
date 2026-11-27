@@ -117,6 +117,12 @@ async def publish_post(
     unsupported = [p for p in platforms if p not in allowed]
     caption = _caption(post)
 
+    # Instagram Story: only ever send the flag when Instagram is the sole
+    # target of this call (see models/post.py -- PostService enforces this
+    # at save time too, but a defensive re-check here is cheap and this is
+    # the one place that actually talks to Upload-Post).
+    story_media_type = "STORIES" if (getattr(post, "is_story", False) and targets == ["instagram"]) else None
+
     per_platform: Dict[str, Any] = {}
     for p in unsupported:
         per_platform[p] = {
@@ -140,6 +146,7 @@ async def publish_post(
             resp = await upload_post.upload_photos(
                 username, targets, files, caption=caption,
                 scheduled_date=scheduled_date, timezone=timezone_name,
+                media_type=story_media_type,
             )
         else:  # video
             first = (post.media or [])[0]
@@ -149,12 +156,14 @@ async def publish_post(
                 resp = await upload_post.upload_video(
                     username, targets, video_url=url, caption=caption,
                     scheduled_date=scheduled_date, timezone=timezone_name,
+                    media_type=story_media_type,
                 )
             else:
                 vf = await _resolve_media(first)
                 resp = await upload_post.upload_video(
                     username, targets, video_file=vf, caption=caption,
                     scheduled_date=scheduled_date, timezone=timezone_name,
+                    media_type=story_media_type,
                 )
     except UploadPostError as exc:
         for p in targets:

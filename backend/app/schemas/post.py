@@ -34,6 +34,7 @@ class PostCreate(BaseModel):
     music: Optional[MusicTrack] = None
     link: Optional[str] = None
     hashtags: List[str] = []
+    is_story: bool = False
     scheduled_at: Optional[datetime] = None
     campaign_id: Optional[str] = None
     source_asset_id: Optional[str] = None
@@ -47,6 +48,7 @@ class PostUpdate(BaseModel):
     music: Optional[MusicTrack] = None
     link: Optional[str] = None
     hashtags: Optional[List[str]] = None
+    is_story: Optional[bool] = None
     scheduled_at: Optional[datetime] = None
     campaign_id: Optional[str] = None
 
@@ -77,6 +79,7 @@ class PostResponse(BaseModel):
     music: Optional[MusicTrack] = None
     link: Optional[str] = None
     hashtags: List[str]
+    is_story: bool = False
     status: PostStatus
     scheduled_at: Optional[datetime] = None
     published_at: Optional[datetime] = None

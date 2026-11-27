@@ -66,15 +66,30 @@ class PostService:
         return {s.value: sum(1 for p in rows if p.status == s) for s in PostStatus} | {"total": len(rows)}
 
     # ---------------------------------------------------------------- mutate
+    @staticmethod
+    def _validate_story(platforms: List[str], is_story: bool) -> None:
+        # media_type=STORIES is a top-level field on Upload-Post's call, and
+        # one call covers every platform in `platforms` -- so it's only safe
+        # to send when Instagram is the sole target (see models/post.py).
+        if is_story and list(platforms) != ["instagram"]:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "Story format is only available when Instagram is the only selected platform.",
+            )
+
     async def create(self, data: Dict[str, Any]) -> Post:
+        platforms = data.get("platforms", [])
+        is_story = bool(data.get("is_story", False))
+        self._validate_story(platforms, is_story)
         post = Post(
             title=data.get("title"),
             body=data.get("body", ""),
-            platforms=data.get("platforms", []),
+            platforms=platforms,
             media=data.get("media", []),
             music=data.get("music"),
             link=data.get("link"),
             hashtags=data.get("hashtags", []),
+            is_story=is_story,
             scheduled_at=data.get("scheduled_at"),
             campaign_id=data.get("campaign_id"),
             source_asset_id=data.get("source_asset_id"),
@@ -92,7 +107,11 @@ class PostService:
         post = await self.get(post_id)
         if post.status in (PostStatus.PUBLISHED, PostStatus.PUBLISHING):
             raise HTTPException(status.HTTP_409_CONFLICT, "A published post can't be edited")
-        for k in ("title", "body", "platforms", "media", "music", "link", "hashtags", "scheduled_at", "campaign_id"):
+        self._validate_story(
+            patch.get("platforms", post.platforms),
+            patch.get("is_story", post.is_story),
+        )
+        for k in ("title", "body", "platforms", "media", "music", "link", "hashtags", "is_story", "scheduled_at", "campaign_id"):
             if k in patch:
                 setattr(post, k, patch[k])
         post.checks = run_checks(post.body, post.platforms, post.media, post.hashtags, post.link, post.title)

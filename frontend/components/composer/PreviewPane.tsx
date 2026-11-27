@@ -32,6 +32,11 @@ export function PreviewPane({ form }: { form: DraftForm }) {
                       {p.handle} · just now
                     </div>
                   </div>
+                  {form.isStory && pid === "instagram" && (
+                    <span className="ml-auto rounded-full border border-om-violet/40 bg-om-violet/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-om-violet">
+                      Story
+                    </span>
+                  )}
                   <MoreHorizontal className="ml-auto size-3.5 text-om-faint" />
                 </div>
 

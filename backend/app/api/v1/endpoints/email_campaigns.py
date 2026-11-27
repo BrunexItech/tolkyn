@@ -39,6 +39,9 @@ class SendCampaignRequest(BaseModel):
     reply_to: Optional[str] = Field(
         None, max_length=255, description="Where customer replies to this blast land"
     )
+    image_url: Optional[str] = Field(
+        None, max_length=500, description="Photo to show below the body text -- from POST /uploads"
+    )
 
 
 class CsvImportResult(BaseModel):
@@ -83,6 +86,21 @@ async def campaign_sends(
     db: AsyncSession = Depends(get_db),
 ):
     return await EmailCampaignService(db, user_id).campaign_sends(campaign_id)
+
+
+class CampaignPreview(BaseModel):
+    subject: str
+    body: str
+    image_url: Optional[str] = None
+
+
+@router.get("/campaigns/{campaign_id}/preview", response_model=CampaignPreview)
+async def campaign_preview(
+    campaign_id: str,
+    user_id: str = Depends(get_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    return await EmailCampaignService(db, user_id).preview(campaign_id)
 
 
 @router.delete("/campaigns/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -211,4 +229,5 @@ async def send_campaign(
         manual=[m.model_dump() for m in body.manual] if body.manual else None,
         background_tasks=background_tasks,
         reply_to=body.reply_to,
+        image_url=body.image_url,
     )

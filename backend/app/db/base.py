@@ -217,6 +217,8 @@ _SCHEMA_PATCHES = [
     "ALTER TABLE telephony_configs ADD COLUMN IF NOT EXISTS allow_call_log_deletion BOOLEAN NOT NULL DEFAULT false",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_started_at TIMESTAMPTZ",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_ends_at TIMESTAMPTZ",
+    "ALTER TABLE email_campaigns ADD COLUMN IF NOT EXISTS image_url VARCHAR(500)",
+    "ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_story BOOLEAN NOT NULL DEFAULT false",
 ]
 
 # New values for existing PG enum types. `ALTER TYPE ... ADD VALUE` cannot run

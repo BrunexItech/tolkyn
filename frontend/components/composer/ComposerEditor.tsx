@@ -201,6 +201,21 @@ export function ComposerEditor({
         )}
       </div>
 
+      {/* Instagram Story -- only offered when Instagram is the sole platform;
+          Upload-Post's media_type=STORIES flag applies to the whole call, so
+          mixing it with another platform isn't safe (see backend models/post.py). */}
+      {form.platforms.length === 1 && form.platforms[0] === "instagram" && (
+        <label className="mt-2.5 flex w-fit cursor-pointer items-center gap-2 text-[11.5px] font-medium text-om-dim">
+          <input
+            type="checkbox"
+            checked={form.isStory}
+            onChange={(e) => patch({ isStory: e.target.checked })}
+            className="size-3.5"
+          />
+          Post as an Instagram Story instead of the feed
+        </label>
+      )}
+
       {form.media.length > 0 && (
         <div className="mt-2 grid grid-cols-4 gap-1.5">
           {form.media.map((m, i) => (

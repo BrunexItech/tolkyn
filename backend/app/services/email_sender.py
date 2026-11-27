@@ -32,17 +32,28 @@ def render_branded_html(
     signature: Optional[str] = None,
     contact_phone: Optional[str] = None,
     contact_website: Optional[str] = None,
+    image_url: Optional[str] = None,
 ) -> str:
     """Wraps a plain-text message in a simple, professional, table-based HTML
     email -- deliberately basic markup (no flexbox/grid) since email clients
-    have much narrower CSS support than browsers. logo_url must already be an
-    absolute URL (a mail client can't resolve a relative path)."""
+    have much narrower CSS support than browsers. logo_url/image_url must
+    already be absolute URLs (a mail client can't resolve a relative path)."""
     accent = (brand_colors or [None])[0] or _DEFAULT_ACCENT
     logo_row = (
         f'<tr><td style="padding:24px 32px 0;">'
         f'<img src="{html_lib.escape(logo_url)}" alt="" style="max-height:48px; max-width:220px; display:block;">'
         f"</td></tr>"
         if logo_url
+        else ""
+    )
+    # The campaign's own attached photo -- shown below the body text, above
+    # the signature, full-width within the card. Distinct from logo_row
+    # (brand mark, top of the email, fixed small size).
+    image_row = (
+        f'<tr><td style="padding:0 32px 20px;">'
+        f'<img src="{html_lib.escape(image_url)}" alt="" style="width:100%; max-width:516px; display:block; border-radius:6px;">'
+        f"</td></tr>"
+        if image_url
         else ""
     )
     # Optional one-line contact strip under the signature -- only appears if
@@ -77,6 +88,7 @@ def render_branded_html(
                 {_text_to_html(body)}
               </td>
             </tr>
+            {image_row}
             {signature_row}
           </table>
         </td>

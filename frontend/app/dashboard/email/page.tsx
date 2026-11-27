@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mail, Send, Users, Loader2, Info, Settings2, Upload, ChevronDown, CheckCircle2, XCircle, MinusCircle, Inbox, Search, Trash2, Reply as ReplyIcon } from "lucide-react";
+import { Mail, Send, Users, Loader2, Info, Settings2, Upload, ChevronDown, CheckCircle2, XCircle, MinusCircle, Inbox, Search, Trash2, Reply as ReplyIcon, ImagePlus, X } from "lucide-react";
 import { SectionHeading } from "@/components/om/primitives/SectionHeading";
 import { Card, CardTitle } from "@/components/om/primitives/Card";
 import { Modal } from "@/components/om/primitives/Modal";
@@ -17,6 +17,7 @@ import { emailApi, type CampaignSource, type ManualRecipient, type ReplyRow, typ
 import { useEmailAccounts } from "@/components/settings/hooks";
 import { cn } from "@/lib/utils";
 import { relativeTime } from "@/lib/om/format";
+import { uploadFile, mediaUrl } from "@/lib/api/uploads";
 
 // "csv" is a UI-only mode -- the backend only knows manual/leads/customers,
 // so a CSV import just fills the same manual-recipient list a pasted list
@@ -43,6 +44,8 @@ export default function BulkEmailPage() {
   const [csvFileName, setCsvFileName] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [imageUploading, setImageUploading] = useState(false);
   const [accountId, setAccountId] = useState("");
   const [replyTo, setReplyTo] = useState("");
   const [replyToTouched, setReplyToTouched] = useState(false);
@@ -166,6 +169,11 @@ export default function BulkEmailPage() {
     queryFn: () => emailApi.campaignSends(expandedCampaign!),
     enabled: !!expandedCampaign,
   });
+  const { data: campaignPreview } = useQuery({
+    queryKey: ["email-campaign-preview", expandedCampaign],
+    queryFn: () => emailApi.campaignPreview(expandedCampaign!),
+    enabled: !!expandedCampaign,
+  });
 
   const send = useMutation({
     mutationFn: (b: SendCampaignBody) => emailApi.sendCampaign(b),
@@ -175,6 +183,7 @@ export default function BulkEmailPage() {
       toast.ok(`Sent ${row.sent}/${row.total} · ${row.failed} failed`);
       setSubject("");
       setBody("");
+      setImageUrl("");
       setManual("");
       setCsvRecipients([]);
       setCsvFileName("");
@@ -187,6 +196,20 @@ export default function BulkEmailPage() {
   const remaining = acct ? Math.max(0, acct.daily_limit - acct.sent_today) : 0;
 
   const replyDest = replyTo.trim() || acct?.reply_to || acct?.from_email || "";
+
+  const onPickImage = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return toast.err("Pick an image file");
+    setImageUploading(true);
+    try {
+      const up = await uploadFile(file);
+      setImageUrl(up.url);
+    } catch (e) {
+      toast.err(e instanceof Error ? e.message : "Upload failed");
+    } finally {
+      setImageUploading(false);
+    }
+  };
 
   const doSend = async () => {
     if (!subject.trim() || !body.trim()) return toast.err("Add a subject and a message");
@@ -209,6 +232,7 @@ export default function BulkEmailPage() {
       source: backendSource,
       manual: backendSource === "manual" ? effectiveManual : undefined,
       reply_to: replyTo.trim() || undefined,
+      image_url: imageUrl || undefined,
     });
   };
 
@@ -347,6 +371,33 @@ export default function BulkEmailPage() {
                 placeholder={"Hi {{first_name}},\n\n…"}
                 className="min-h-[160px]"
               />
+            </Field>
+
+            <Field label="Photo" hint="Shown below your message in the email. Optional.">
+              {imageUrl ? (
+                <div className="flex items-center gap-2">
+                  <img src={mediaUrl(imageUrl)} alt="" className="h-14 w-14 rounded-md object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setImageUrl("")}
+                    className="flex items-center gap-1 text-[11px] text-om-muted hover:text-om-red"
+                  >
+                    <X className="size-3.5" /> Remove
+                  </button>
+                </div>
+              ) : (
+                <label className="flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-om-border px-2.5 py-1.5 text-[11.5px] font-medium text-om-muted hover:bg-white/[0.03] hover:text-om-text">
+                  {imageUploading ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />}
+                  {imageUploading ? "Uploading…" : "Attach a photo"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={imageUploading}
+                    onChange={(e) => onPickImage(e.target.files?.[0])}
+                  />
+                </label>
+              )}
             </Field>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-om-border pt-2">
@@ -517,6 +568,22 @@ export default function BulkEmailPage() {
                         </div>
                         {open && (
                           <div className="mt-1.5 rounded-lg border border-om-border bg-white/[0.02] p-1.5">
+                            {campaignPreview && (
+                              <div className="mb-2 rounded-md border border-om-border bg-om-bg/40 p-2">
+                                <div className="mb-1 text-[9.5px] font-semibold uppercase tracking-wide text-om-faint">
+                                  What was sent
+                                </div>
+                                <p className="whitespace-pre-wrap text-[11px] text-om-dim">{campaignPreview.body}</p>
+                                {campaignPreview.image_url && (
+                                  /* eslint-disable-next-line @next/next/no-img-element */
+                                  <img
+                                    src={campaignPreview.image_url}
+                                    alt=""
+                                    className="mt-1.5 max-h-40 w-full rounded-md object-cover"
+                                  />
+                                )}
+                              </div>
+                            )}
                             {sendsLoading ? (
                               <p className="flex items-center gap-1.5 py-1 text-[10.5px] text-om-muted">
                                 <Loader2 className="size-3 animate-spin" /> Loading…

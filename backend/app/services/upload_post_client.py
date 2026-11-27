@@ -192,6 +192,7 @@ class UploadPostClient:
         scheduled_date: Optional[str] = None,
         timezone: Optional[str] = None,
         async_upload: bool = False,
+        media_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         form: List[Tuple[str, str]] = [("user", user)]
         if caption:
@@ -203,6 +204,11 @@ class UploadPostClient:
                 form.append(("timezone", timezone))
         if async_upload:
             form.append(("async_upload", "true"))
+        # Instagram-only, per Upload-Post's docs: "REELS" (default) or
+        # "STORIES". One call's media_type applies to every platform in
+        # `platforms` -- callers must only pass this when platforms == ["instagram"].
+        if media_type:
+            form.append(("media_type", media_type))
         files = [("photos[]", (fn, content, ct)) for (fn, content, ct) in photos]
         return await self._request("POST", "/upload_photos", form=form, files=files)
 
@@ -217,6 +223,7 @@ class UploadPostClient:
         scheduled_date: Optional[str] = None,
         timezone: Optional[str] = None,
         async_upload: bool = True,
+        media_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         form: List[Tuple[str, str]] = [("user", user)]
         if caption:
@@ -228,6 +235,8 @@ class UploadPostClient:
                 form.append(("timezone", timezone))
         if async_upload:
             form.append(("async_upload", "true"))
+        if media_type:
+            form.append(("media_type", media_type))
         files = None
         if video_file is not None:
             files = [("video", (video_file[0], video_file[1], video_file[2]))]

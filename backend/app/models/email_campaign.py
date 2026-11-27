@@ -12,6 +12,9 @@ class EmailCampaign(BaseModel):
     workspace_id = Column(String(36), nullable=False, index=True)
     subject = Column(String(500), nullable=False)
     body = Column(Text, nullable=False)
+    # Absolute URL of the photo attached to this campaign, shown inline
+    # below the body text in the branded HTML (see email_sender.render_branded_html).
+    image_url = Column(String(500), nullable=True)
     email_account_id = Column(String(36), nullable=True)
     source = Column(String(20), nullable=False, default="manual")  # manual | leads | customers
     # where customer replies to this blast are routed (Reply-To header on

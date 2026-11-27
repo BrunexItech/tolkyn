@@ -193,6 +193,7 @@ class EmailCampaignService:
         ids: Optional[List[str]] = None,
         manual: Optional[List[Dict[str, str]]] = None,
         reply_to: Optional[str] = None,
+        image_url: Optional[str] = None,
         background_tasks: Optional[BackgroundTasks] = None,
     ) -> Dict[str, Any]:
         acc = (
@@ -228,10 +229,18 @@ class EmailCampaignService:
         if len(recipients) > 2000:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Max 2,000 recipients per send.")
 
+        # A relative path (from our own /uploads endpoint) needs the backend's
+        # public host prefixed -- a mail client has no notion of "relative"
+        # (same reasoning as logo_url below).
+        image_url = (image_url or "").strip() or None
+        if image_url and image_url.startswith("/"):
+            image_url = f"{settings.BACKEND_PUBLIC_URL.rstrip('/')}{image_url}"
+
         campaign = EmailCampaign(
             workspace_id=self.workspace_id,
             subject=subject[:500],
             body=body,
+            image_url=image_url,
             email_account_id=acc.id,
             source=source,
             reply_to=effective_reply_to,
@@ -269,7 +278,7 @@ class EmailCampaignService:
             background_tasks.add_task(
                 _run_campaign_send,
                 campaign.id, self.workspace_id, acc.id, subject, body, cfg,
-                recipients, logo_url, brand_colors, contact_phone, contact_website,
+                recipients, logo_url, brand_colors, contact_phone, contact_website, image_url,
             )
         else:
             # No BackgroundTasks handed in (e.g. a script/test calling this
@@ -280,7 +289,7 @@ class EmailCampaignService:
             async with AsyncSessionLocal() as bg_db:
                 await _send_recipients(
                     bg_db, campaign.id, self.workspace_id, acc.id, subject, body, cfg,
-                    recipients, logo_url, brand_colors, contact_phone, contact_website,
+                    recipients, logo_url, brand_colors, contact_phone, contact_website, image_url,
                 )
             await self.db.refresh(campaign)
 
@@ -358,6 +367,21 @@ class EmailCampaignService:
             out.append(d)
         return out
 
+    async def preview(self, campaign_id: str) -> Dict[str, Any]:
+        """What this campaign actually said -- subject/body/photo as saved
+        at send time -- so a workspace can confirm what went out, not just
+        delivery counts (campaign_sends() above)."""
+        campaign = (
+            await self.db.execute(
+                select(EmailCampaign).where(
+                    EmailCampaign.id == campaign_id, EmailCampaign.workspace_id == self.workspace_id
+                )
+            )
+        ).scalar_one_or_none()
+        if not campaign:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Campaign not found")
+        return {"subject": campaign.subject, "body": campaign.body, "image_url": campaign.image_url}
+
     async def delete_campaign(self, campaign_id: str) -> None:
         campaign = (
             await self.db.execute(
@@ -404,6 +428,7 @@ async def _run_campaign_send(
     brand_colors,
     contact_phone: Optional[str],
     contact_website: Optional[str],
+    image_url: Optional[str] = None,
 ) -> None:
     """Entry point for FastAPI's BackgroundTasks -- opens its own DB session
     since the triggering request's session is already closed by the time
@@ -411,7 +436,7 @@ async def _run_campaign_send(
     async with AsyncSessionLocal() as db:
         await _send_recipients(
             db, campaign_id, workspace_id, account_id, subject, body, cfg,
-            recipients, logo_url, brand_colors, contact_phone, contact_website,
+            recipients, logo_url, brand_colors, contact_phone, contact_website, image_url,
         )
 
 
@@ -428,6 +453,7 @@ async def _send_recipients(
     brand_colors,
     contact_phone: Optional[str],
     contact_website: Optional[str],
+    image_url: Optional[str] = None,
 ) -> None:
     """The actual per-recipient SMTP loop -- deliberately free-standing
     (not a method) and takes a plain `db` session, so it can run inside a
@@ -483,6 +509,7 @@ async def _send_recipients(
             signature=merged_signature,
             contact_phone=contact_phone,
             contact_website=contact_website,
+            image_url=image_url,
         )
 
         outcome = await send_email(cfg, r["email"], merged_subject, plain_body, html=branded_html)

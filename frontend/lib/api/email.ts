@@ -82,6 +82,12 @@ export interface CsvImportResult {
   columns: string[];
 }
 
+export interface CampaignPreview {
+  subject: string;
+  body: string;
+  image_url: string | null;
+}
+
 export interface CampaignSendRow {
   to_email: string;
   status: "sent" | "failed" | "skipped";
@@ -131,6 +137,8 @@ export interface SendCampaignBody {
   manual?: ManualRecipient[];
   /** where every customer reply to this blast is routed */
   reply_to?: string;
+  /** photo shown below the body text, from uploadFile() in lib/api/uploads */
+  image_url?: string;
 }
 
 export const emailApi = {
@@ -153,6 +161,7 @@ export const emailApi = {
     return http.upload<CsvImportResult>("/email/recipients/import-csv", fd);
   },
   campaignSends: (id: string) => http.get<CampaignSendRow[]>(`/email/campaigns/${id}/sends`),
+  campaignPreview: (id: string) => http.get<CampaignPreview>(`/email/campaigns/${id}/preview`),
   deleteCampaign: (id: string) => http.del<void>(`/email/campaigns/${id}`),
 
   // inbox replies (IMAP-polled by the background scheduler)

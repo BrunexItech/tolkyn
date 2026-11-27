@@ -15,6 +15,8 @@ export interface DraftForm {
   link: string;
   media: MediaItem[];
   music: MusicTrack | null;
+  /** Instagram Story -- only ever true when platforms === ["instagram"] */
+  isStory: boolean;
 }
 
 const EMPTY: DraftForm = {
@@ -25,6 +27,7 @@ const EMPTY: DraftForm = {
   link: "",
   media: [],
   music: null,
+  isStory: false,
 };
 
 function toInput(f: DraftForm): PostInput {
@@ -36,6 +39,7 @@ function toInput(f: DraftForm): PostInput {
     link: f.link || null,
     media: f.media,
     music: f.music,
+    is_story: f.isStory,
   };
 }
 
@@ -51,6 +55,7 @@ export function useComposerDraft(initial?: Post) {
           link: initial.link ?? "",
           media: initial.media,
           music: initial.music ?? null,
+          isStory: initial.is_story ?? false,
         }
       : EMPTY,
   );
@@ -122,6 +127,11 @@ export function useComposerDraft(initial?: Post) {
     (p: Partial<DraftForm>) => {
       setForm((prev) => {
         const next = { ...prev, ...p };
+        // Story is only valid when Instagram is the sole platform (the
+        // backend rejects anything else) -- drop it the moment that stops
+        // being true, so a stale toggle never causes a save to fail.
+        const isInstagramOnly = next.platforms.length === 1 && next.platforms[0] === "instagram";
+        if (next.isStory && !isInstagramOnly) next.isStory = false;
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => flush(next), 700);
         return next;
